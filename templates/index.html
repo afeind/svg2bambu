@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>svg2bambu — SVG → AMS print files</title>
+<style>
+  /* bench tokens — named for the machine, not the framework */
+  :root {
+    --pei-plate: #14161a;        /* textured build plate graphite */
+    --pei-raised: #1c1f25;       /* raised surface, one stop lighter */
+    --pei-edge: #24272e;
+    --toolhead-steel: #aab2bf;
+    --nozzle-brass: #c9a227;
+    --nozzle-brass-hot: #e6bd35;
+    --readout-green: #7fd47f;    /* console readout */
+    --readout-dim: #5a616d;
+    --purge-red: #e05252;
+    --ink: #e8eaee;
+    font-size: 16px;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background:
+      radial-gradient(1100px 500px at 50% -10%, #1d2129 0%, var(--pei-plate) 60%);
+    color: var(--ink);
+    font: 15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 2.5rem 1rem 4rem;
+  }
+  main { width: 100%; max-width: 640px; }
+
+  /* nameplate */
+  header { text-align: center; margin-bottom: 2rem; }
+  header h1 {
+    font-size: 1.35rem; letter-spacing: .18em; font-weight: 600;
+    text-transform: uppercase; color: var(--toolhead-steel);
+  }
+  header h1 b { color: var(--nozzle-brass); font-weight: 700; }
+  header p { color: var(--readout-dim); font-size: .85rem; margin-top: .3rem; }
+
+  /* build plate drop zone */
+  #plate {
+    position: relative; cursor: pointer;
+    border-radius: 14px; padding: 3rem 1.5rem;
+    background:
+      linear-gradient(0deg, rgba(255,255,255,.015), rgba(255,255,255,.015)),
+      repeating-linear-gradient(45deg, transparent 0 14px, rgba(255,255,255,.022) 14px 15px),
+      repeating-linear-gradient(-45deg, transparent 0 14px, rgba(255,255,255,.022) 14px 15px),
+      var(--pei-raised);
+    text-align: center; transition: background .15s, box-shadow .15s;
+    box-shadow: inset 0 0 0 1px var(--pei-edge);
+  }
+  #plate.hot { box-shadow: inset 0 0 0 2px var(--nozzle-brass); }
+  #plate .big { font-size: 1.05rem; color: var(--ink); font-weight: 600; }
+  #plate .sub { color: var(--readout-dim); font-size: .85rem; margin-top: .35rem; }
+  #plate.loaded .big { color: var(--nozzle-brass-hot); }
+  #fileinput { display: none; }
+
+  /* AMS slots */
+  #ams { display: none; margin-top: 1.6rem; }
+  #ams h2, #opts h2 {
+    font-size: .72rem; letter-spacing: .22em; text-transform: uppercase;
+    color: var(--readout-dim); margin-bottom: .7rem;
+  }
+  #slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; }
+  .slot {
+    background: var(--pei-raised); border-radius: 10px; padding: 1.55rem .6rem .6rem;
+    text-align: center; position: relative;
+  }
+  .slot .num {
+    position: absolute; top: .45rem; left: .6rem;
+    font-size: .7rem; color: var(--readout-dim); font-weight: 700;
+  }
+  .slot input[type=color] {
+    width: 100%; height: 52px; border: none; border-radius: 8px;
+    background: none; cursor: pointer; padding: 0;
+  }
+  .slot input[type=color]::-webkit-color-swatch-wrapper { padding: 3px; }
+  .slot input[type=color]::-webkit-color-swatch { border: none; border-radius: 6px; }
+  .slot .hex { font-family: ui-monospace, Menlo, monospace; font-size: .72rem; color: var(--toolhead-steel); margin-top: .35rem; }
+  .slot .share { font-size: .68rem; color: var(--readout-dim); }
+  .slot.base::after {
+    content: "BASE"; position: absolute; top: .45rem; right: .5rem;
+    font-size: .58rem; letter-spacing: .1em; color: var(--nozzle-brass);
+  }
+
+  /* options */
+  #opts { display: none; margin-top: 1.6rem; }
+  .optrow { display: grid; grid-template-columns: repeat(3, 1fr); gap: .7rem; }
+  .opt { background: var(--pei-raised); border-radius: 10px; padding: .65rem .8rem; }
+  .opt label { display: block; font-size: .68rem; letter-spacing: .06em; color: var(--readout-dim); text-transform: uppercase; }
+  .opt input[type=number] {
+    width: 100%; background: none; border: none; outline: none;
+    color: var(--ink); font: 600 1.05rem ui-monospace, Menlo, monospace; margin-top: .15rem;
+  }
+  .toggle {
+    margin-top: .7rem; background: var(--pei-raised); border-radius: 10px;
+    padding: .7rem .9rem; display: flex; align-items: center; gap: .6rem;
+    cursor: pointer; user-select: none;
+  }
+  .toggle input { accent-color: var(--nozzle-brass); width: 1rem; height: 1rem; }
+  .toggle span { font-size: .85rem; color: var(--toolhead-steel); }
+
+  /* convert + console */
+  #convert {
+    display: none; width: 100%; margin-top: 1.6rem; padding: .95rem;
+    border: none; border-radius: 12px; cursor: pointer;
+    background: linear-gradient(180deg, var(--nozzle-brass-hot), var(--nozzle-brass));
+    color: #17130a; font-size: 1rem; font-weight: 700; letter-spacing: .06em;
+  }
+  #convert:disabled { filter: grayscale(.7) brightness(.6); cursor: wait; }
+  #console {
+    display: none; margin-top: 1.2rem; background: #0d0f12; border-radius: 10px;
+    padding: .9rem 1rem; font: .78rem/1.7 ui-monospace, Menlo, monospace;
+    color: var(--readout-green); max-height: 240px; overflow-y: auto;
+    box-shadow: inset 0 0 0 1px var(--pei-edge);
+  }
+  #console .err { color: var(--purge-red); }
+  #download {
+    display: none; width: 100%; margin-top: 1rem; padding: .95rem;
+    border-radius: 12px; text-align: center; text-decoration: none;
+    background: var(--pei-raised); color: var(--readout-green);
+    font-weight: 700; letter-spacing: .05em;
+    box-shadow: inset 0 0 0 1px #2c4a2c;
+  }
+  footer { margin-top: 2.5rem; color: var(--readout-dim); font-size: .72rem; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>svg<b>2</b>bambu</h1>
+    <p>drop an SVG · get AMS-ready STLs + OpenSCAD</p>
+  </header>
+
+  <div id="plate">
+    <input type="file" id="fileinput" accept=".svg,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff,image/*">
+    <div class="big" id="plate-big">Drop SVG or image on the build plate</div>
+    <div class="sub" id="plate-sub">svg · png · jpg · gif · bmp · webp — or click to browse</div>
+  </div>
+
+  <section id="ams">
+    <h2>AMS filament slots</h2>
+    <div id="slots"></div>
+  </section>
+
+  <section id="opts">
+    <h2>Toolpath options</h2>
+    <div class="optrow">
+      <div class="opt"><label>base mm</label><input type="number" id="base_mm" value="2" step="0.2" min="0.4"></div>
+      <div class="opt"><label>color mm</label><input type="number" id="color_mm" value="0.8" step="0.2" min="0.2"></div>
+      <div class="opt"><label>min feature mm</label><input type="number" id="min_feature_mm" value="0.4" step="0.1" min="0"></div>
+    </div>
+    <label class="toggle"><input type="checkbox" id="scale_150" checked>
+      <span>Scale longest side to <b>150&nbsp;mm</b> (off = native SVG size)</span></label>
+  </section>
+
+  <button id="convert">Convert&nbsp;&nbsp;▸&nbsp;&nbsp;STL + SCAD</button>
+  <div id="console"></div>
+  <a id="download" href="#">▼ Download print files (.zip)</a>
+
+  <footer>color reduction · geometry repair · hole detection · min-feature filter</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let job = null, palette = [], overrides = {};
+
+const plate = $('plate'), fi = $('fileinput');
+plate.onclick = () => fi.click();
+['dragover','dragenter'].forEach(e => plate.addEventListener(e, ev => { ev.preventDefault(); plate.classList.add('hot'); }));
+['dragleave','drop'].forEach(e => plate.addEventListener(e, ev => { ev.preventDefault(); plate.classList.remove('hot'); }));
+plate.addEventListener('drop', ev => { if (ev.dataTransfer.files[0]) load(ev.dataTransfer.files[0]); });
+fi.onchange = () => { if (fi.files[0]) load(fi.files[0]); };
+
+function say(msg, err) {
+  const c = $('console'); c.style.display = 'block';
+  const d = document.createElement('div');
+  if (err) d.className = 'err';
+  d.textContent = '> ' + msg;
+  c.appendChild(d); c.scrollTop = c.scrollHeight;
+}
+
+async function load(file) {
+  $('console').innerHTML = ''; $('download').style.display = 'none';
+  $('plate-big').textContent = file.name;
+  $('plate-sub').textContent = 'analyzing colors…';
+  plate.classList.add('loaded');
+  const fd = new FormData(); fd.append('svg', file);
+  let r;
+  try { r = await fetch('api/analyze', { method: 'POST', body: fd }); }
+  catch { say('server unreachable', true); return; }
+  const j = await r.json();
+  if (!r.ok) { say(j.error || 'analyze failed', true); $('plate-sub').textContent = 'try another file'; return; }
+  job = j.job_id; palette = j.palette; overrides = {};
+  $('plate-sub').textContent = `${j.shapes} shapes · ${j.palette.length} colors · ${j.svg_size[0]}×${j.svg_size[1]} units`;
+  const slots = $('slots'); slots.innerHTML = '';
+  j.palette.forEach((p, i) => {
+    const d = document.createElement('div');
+    d.className = 'slot' + (i === 0 ? ' base' : '');
+    d.innerHTML = `<span class="num">${i+1}</span>
+      <input type="color" value="${p.hex}" data-orig="${p.hex}">
+      <div class="hex">${p.hex}</div>
+      <div class="share">${(p.share*100).toFixed(1)}%</div>`;
+    const inp = d.querySelector('input');
+    inp.oninput = () => {
+      d.querySelector('.hex').textContent = inp.value;
+      if (inp.value.toLowerCase() !== inp.dataset.orig) overrides[inp.dataset.orig] = inp.value.toLowerCase();
+      else delete overrides[inp.dataset.orig];
+    };
+    slots.appendChild(d);
+  });
+  $('ams').style.display = 'block';
+  $('opts').style.display = 'block';
+  $('convert').style.display = 'block';
+}
+
+$('convert').onclick = async () => {
+  if (!job) return;
+  $('convert').disabled = true;
+  $('console').innerHTML = ''; $('download').style.display = 'none';
+  const body = {
+    n_colors: 4,
+    scale_150: $('scale_150').checked,
+    base_mm: parseFloat($('base_mm').value) || 2,
+    color_mm: parseFloat($('color_mm').value) || 0.8,
+    min_feature_mm: parseFloat($('min_feature_mm').value) || 0,
+    overrides,
+  };
+  const r = await fetch('api/convert/' + job, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) { say((await r.json()).error || 'convert failed', true); $('convert').disabled = false; return; }
+  let seen = 0;
+  const poll = setInterval(async () => {
+    const s = await (await fetch('api/status/' + job)).json();
+    (s.log || []).slice(seen).forEach(m => say(m, m.startsWith('ERROR')));
+    seen = (s.log || []).length;
+    if (s.status === 'done') {
+      clearInterval(poll); $('convert').disabled = false;
+      const dl = $('download');
+      dl.href = 'api/download/' + job; dl.style.display = 'block';
+      if (s.stats) say(`plate ${s.stats.size_mm[0]}×${s.stats.size_mm[1]} mm · ${s.stats.holes} holes · ${s.stats.dropped_mm2} mm² filtered`);
+    } else if (s.status === 'error') {
+      clearInterval(poll); $('convert').disabled = false;
+    }
+  }, 1000);
+};
+</script>
+</body>
+</html>

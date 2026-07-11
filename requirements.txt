@@ -1,0 +1,10 @@
+flask==3.1.*
+gunicorn==23.*
+svgelements==1.9.*
+shapely==2.0.*
+trimesh==4.*
+numpy==2.*
+mapbox-earcut==1.*
+triangle==20250106
+pillow==11.*
+scikit-image==0.25.*
